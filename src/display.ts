@@ -63,7 +63,7 @@ export interface SongShelfItem {
  * keep the song whose preset is newer. Presets without a song are left out.
  */
 export const songShelf = (
-  presets: readonly { song: string | null; strip: string[] }[],
+  presets: readonly { song: string | null; strip: string[] | string }[],
   stripsPerSong = 3
 ): SongShelfItem[] => {
   const shelf = new Map<string, SongShelfItem>()
@@ -74,7 +74,9 @@ export const songShelf = (
     const item = shelf.get(song) ?? { count: 0, song, strips: [] }
     item.count += 1
     if (item.strips.length < stripsPerSong) {
-      item.strips.push(strip)
+      item.strips.push(
+        typeof strip === 'string' ? strip.split(' ').filter(Boolean) : strip
+      )
     }
     shelf.set(song, item)
   }

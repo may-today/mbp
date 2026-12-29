@@ -437,11 +437,11 @@ export const presetDuration = (document: PresetDocument): number => {
   return end
 }
 
-/** The colour lit at `time`, from chronologically sorted points. */
-export const colorAt = (
-  points: readonly ColorPoint[],
+/** Last entry at or before time in a sorted timeline, or -1 before it begins. */
+export const indexAtTime = (
+  points: readonly { time: number }[],
   time: number
-): string => {
+): number => {
   let low = 0
   let high = points.length
   while (low < high) {
@@ -452,8 +452,12 @@ export const colorAt = (
       high = middle
     }
   }
-  return points[low - 1]?.color ?? OFF_COLOR
+  return low - 1
 }
+
+/** The colour lit at `time`, from chronologically sorted points. */
+export const colorAt = (points: readonly ColorPoint[], time: number): string =>
+  points[indexAtTime(points, time)]?.color ?? OFF_COLOR
 
 /**
  * Colour thumbnail for lists: the span from 0 to the end in equal segments,

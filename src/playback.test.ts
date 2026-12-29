@@ -3,9 +3,14 @@ import { describe, expect, it } from 'bun:test'
 import { parsePreset } from './mbp.ts'
 import {
   clampTime,
+  clockHasHours,
   fieldColorByName,
+  formatClock,
   gridRowCount,
   lineIndexAt,
+  nextTickDelay,
+  parseClock,
+  playbackTimeAt,
   presetLines,
   rowIndexAt,
   runsBetween,
@@ -118,6 +123,72 @@ describe('preset playback', () => {
       [10_000, 20_000, true],
       [20_000, 25_000, true],
     ])
+  })
+})
+
+describe('player clock', () => {
+  it('waits only for the remaining part of the first tenth after sync', () => {
+    const time = playbackTimeAt(90_075, 120_000)
+    expect(time).toBe(90_000)
+    expect(nextTickDelay(time, 90_075, 120_000)).toBe(25)
+    expect(nextTickDelay(time, 90_099.5, 120_000)).toBe(1)
+    expect(playbackTimeAt(90_100, 120_000)).toBe(90_100)
+  })
+
+  it('skips missed ticks and realigns after a late render or a page hide', () => {
+    expect(nextTickDelay(90_000, 90_487, 120_000)).toBe(0)
+    const time = playbackTimeAt(90_487, 120_000)
+    expect(time).toBe(90_400)
+    expect(nextTickDelay(time, 90_487, 120_000)).toBe(13)
+    expect(nextTickDelay(90_500, 90_500, 120_000)).toBe(100)
+  })
+
+  it('stops at the exact end even if the last tenth is incomplete', () => {
+    expect(nextTickDelay(120_000, 120_022, 120_063)).toBe(41)
+    expect(playbackTimeAt(120_062, 120_063)).toBe(120_000)
+    expect(playbackTimeAt(120_063, 120_063)).toBe(120_063)
+    expect(playbackTimeAt(120_200, 120_063)).toBe(120_063)
+  })
+
+  it('keeps the compensation visible in sync diagnostics without rounding to tenths', () => {
+    expect(formatClock(2_238_136, true, 'ms')).toBe('00:37:18.136')
+    expect(formatClock(2_238_136 + 321, true, 'ms')).toBe('00:37:18.457')
+    expect(formatClock(3_600_005, true, 'ms')).toBe('01:00:00.005')
+  })
+
+  it('shows tenths, with hours for presets of an hour or more', () => {
+    expect(formatClock(205_400, false)).toBe('03:25.4')
+    expect(formatClock(205_400, true)).toBe('00:03:25.4')
+    expect(formatClock(6_410_000, false)).toBe('01:46:50.0')
+    expect(clockHasHours(3_599_900)).toBe(false)
+    expect(clockHasHours(3_599_960)).toBe(true)
+  })
+
+  it('reads typed times with or without colons', () => {
+    expect(parseClock('03:25.4')).toBe(205_400)
+    expect(parseClock('3:25')).toBe(205_000)
+    expect(parseClock('01:46:50.0')).toBe(6_410_000)
+    expect(parseClock('1：46：50。3')).toBe(6_410_300)
+    expect(parseClock('325.4')).toBe(205_400)
+    expect(parseClock('14650')).toBe(6_410_000)
+    expect(parseClock('7.5')).toBe(7500)
+    expect(parseClock('75:00')).toBe(4_500_000)
+  })
+
+  it('rejects malformed times', () => {
+    for (const text of [
+      '',
+      '90',
+      '3:5',
+      '3:25.45',
+      '1:75:00',
+      '17500',
+      '12a',
+      '1234567',
+      '.5',
+    ]) {
+      expect(parseClock(text)).toBeUndefined()
+    }
   })
 })
 

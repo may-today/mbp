@@ -59,11 +59,11 @@ serializePreset(document) // normalized MBP 1 text, sorted, one entry per line
 
 | Import | Contents |
 | --- | --- |
-| `@may-today/mbp` | Types (`PresetDocument`, `Entry`, `ColorPoint`, `TextCue`, `TextNote`, `ParseIssue`), `parsePreset`, `serializePreset`, `parseTime`, `formatTime`, `sortEntries`, `colorPoints`, `textCues`, `textNotes`, `presetDuration`, `colorAt`, `presetStrip`, `isColorName`, and constants such as `TIME_STEP_MS`, `MIN_POINT_GAP_MS`, `MAX_CUE_LENGTH`, `OFF_COLOR` |
+| `@may-today/mbp` | Types (`PresetDocument`, `Entry`, `ColorPoint`, `TextCue`, `TextNote`, `ParseIssue`), `parsePreset`, `serializePreset`, `parseTime`, `formatTime`, `sortEntries`, `colorPoints`, `textCues`, `textNotes`, `presetDuration`, `colorAt`, `indexAtTime`, `presetStrip`, `isColorName`, and constants such as `TIME_STEP_MS`, `MIN_POINT_GAP_MS`, `MAX_CUE_LENGTH`, `OFF_COLOR` |
 | `@may-today/mbp/fix` | `fixPresetText`: repairs common typing slips (full-width punctuation, a comma after the time, upper-case colour names, a colour on the line below its time) |
 | `@may-today/mbp/editor` | Immutable edits: `setColorAt`, `removeColorAt`, `paintFrom`, `setTextAt`, `setCueAt`, `moveTextAt`, `importLyrics`, `unlinkLyrics`, `setSong`, `emptyDocument`, `snapTime` |
 | `@may-today/mbp/field-colors` | The colour names with preview colours: `solidColumns` (seven hues, four steps), `flashColors`, `specialColors` |
-| `@may-today/mbp/playback` | Player and view helpers: `presetLines` (cues merged with lyrics), `songLyricLines`, `lineIndexAt`, `timelineRows`, `rowIndexAt`, `runsBetween`, `timelinePage`, `gridRowCount`, `clampTime`, `fieldColorByName` |
+| `@may-today/mbp/playback` | Player and view helpers: `presetLines` (cues merged with lyrics), `songLyricLines`, `lineIndexAt`, `timelineRows`, `rowIndexAt`, `runsBetween`, `timelinePage`, `gridRowCount`, `clampTime`, `fieldColorByName`, and the player clock: `playbackTimeAt`, `nextTickDelay`, `clockHasHours`, `formatClock`, `parseClock` |
 | `@may-today/mbp/display` | List previews: `presetSwatch`, `formatDuration`, `stripRuns`, `songShelf` |
 
 ### Editing

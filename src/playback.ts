@@ -1,10 +1,17 @@
 import { flashColors, solidColumns, specialColors } from './field-colors.ts'
 import type { FieldColor } from './field-colors.ts'
-import { colorAt, MAX_CUE_LENGTH, TIME_STEP_MS, textCues } from './mbp.ts'
+import {
+  indexAtTime,
+  MAX_CUE_LENGTH,
+  OFF_COLOR,
+  TIME_STEP_MS,
+  textCues,
+} from './mbp.ts'
 import type { ColorPoint, PresetDocument } from './mbp.ts'
 
 /** Clock resolution: the preset grid is 0.1 s. */
 export { TIME_STEP_MS as TICK_MS } from './mbp.ts'
+
 /** One tap of −0.5 / +0.5. */
 export const NUDGE_MS = 500
 export const CELLS_PER_ROW = 10
@@ -61,7 +68,7 @@ export const presetLines = (
 export const lineIndexAt = (
   lines: readonly TimedLine[],
   time: number
-): number => lines.findLastIndex((line) => line.time <= time)
+): number => indexAtTime(lines, time)
 
 /** Grid rows (one second each) needed to show up to `durationMs`. */
 export const gridRowCount = (durationMs: number): number =>
@@ -86,7 +93,103 @@ export const clampTime = (time: number, durationMs: number): number =>
     durationMs
   )
 
+/** Show only tenths that have begun, including on a mid-tick sync. */
+export const playbackTimeAt = (elapsed: number, durationMs: number): number =>
+  elapsed >= durationMs
+    ? durationMs
+    : Math.floor(Math.max(0, elapsed) / TIME_STEP_MS) * TIME_STEP_MS
+
+/** Wake at the next displayed boundary, immediately if rendering missed it. */
+export const nextTickDelay = (
+  displayed: number,
+  elapsed: number,
+  durationMs: number
+): number => {
+  const next = Math.min(displayed + TIME_STEP_MS, durationMs)
+  return Math.max(0, Math.ceil(next - elapsed))
+}
+
 const MS_PER_SECOND = 1000
+const MS_PER_MINUTE = 60 * MS_PER_SECOND
+const MS_PER_HOUR = 60 * MS_PER_MINUTE
+const MAX_PLAIN_FIELD = 59
+const CLOCK_COLON_PATTERN =
+  /^(?:(?<hours>\d{1,2}):)?(?<minutes>\d{1,2}):(?<seconds>\d{2})(?:\.(?<tenth>\d))?$/u
+const CLOCK_DIGITS_PATTERN = /^(?<digits>\d{1,6})(?:\.(?<tenth>\d))?$/u
+
+const pad2 = (value: number): string => String(value).padStart(2, '0')
+
+/** True when the player shows hours: the preset runs an hour or more. */
+export const clockHasHours = (durationMs: number): boolean =>
+  Math.round(durationMs / TIME_STEP_MS) * TIME_STEP_MS >= MS_PER_HOUR
+
+/** The player shows tenths. Sync diagnostics retain millisecond precision. */
+export const formatClock = (
+  ms: number,
+  hours: boolean,
+  precision: 'tenths' | 'ms' = 'tenths'
+): string => {
+  const step = precision === 'ms' ? 1 : TIME_STEP_MS
+  const rounded = Math.round(ms / step) * step
+  const hh = Math.floor(rounded / MS_PER_HOUR)
+  const mm = Math.floor((rounded % MS_PER_HOUR) / MS_PER_MINUTE)
+  const ss = Math.floor((rounded % MS_PER_MINUTE) / MS_PER_SECOND)
+  const fraction = String((rounded % MS_PER_SECOND) / step).padStart(
+    precision === 'ms' ? 3 : 1,
+    '0'
+  )
+  const rest = `${pad2(mm)}:${pad2(ss)}.${fraction}`
+  return hours || hh > 0 ? `${pad2(hh)}:${rest}` : rest
+}
+
+const clockMs = (
+  hours: number | undefined,
+  minutes: number,
+  seconds: number,
+  tenth: number
+): number | undefined => {
+  // Minutes run past 59 only when no hours were typed.
+  if (
+    seconds > MAX_PLAIN_FIELD ||
+    (hours !== undefined && minutes > MAX_PLAIN_FIELD)
+  ) {
+    return undefined
+  }
+  return (
+    (((hours ?? 0) * 60 + minutes) * 60 + seconds) * MS_PER_SECOND +
+    tenth * TIME_STEP_MS
+  )
+}
+
+/**
+ * A typed jump target in ms, or undefined when malformed. Takes
+ * `(h:)mm:ss(.d)`, or digits read from the right as seconds, minutes, then
+ * hours, since the number keyboard has no colon: `325.4` is 03:25.4 and
+ * `14650` is 01:46:50.0.
+ */
+export const parseClock = (text: string): number | undefined => {
+  const value = text.trim().replaceAll('：', ':').replaceAll('。', '.')
+  const colon = CLOCK_COLON_PATTERN.exec(value)?.groups
+  if (colon) {
+    return clockMs(
+      colon.hours === undefined ? undefined : Number(colon.hours),
+      Number(colon.minutes),
+      Number(colon.seconds),
+      Number(colon.tenth ?? 0)
+    )
+  }
+  const plain = CLOCK_DIGITS_PATTERN.exec(value)?.groups
+  if (!plain) {
+    return undefined
+  }
+  const digits = plain.digits.padStart(6, '0')
+  return clockMs(
+    plain.digits.length > 4 ? Number(digits.slice(0, 2)) : undefined,
+    Number(digits.slice(2, 4)),
+    Number(digits.slice(4)),
+    Number(plain.tenth ?? 0)
+  )
+}
 
 /** Song lyrics (times in seconds in the song data) as timed lines in ms. */
 export const songLyricLines = (
@@ -175,11 +278,13 @@ export const runsBetween = (
 ): ColorRun[] => {
   const runs: ColorRun[] = []
   let from = start
-  let color = colorAt(points, start)
-  let starts = points.some((point) => point.time === start)
-  for (const point of points) {
-    if (point.time <= start || point.time >= end) {
-      continue
+  const first = indexAtTime(points, start)
+  let color = points[first]?.color ?? OFF_COLOR
+  let starts = points[first]?.time === start
+  for (let index = first + 1; index < points.length; index += 1) {
+    const point = points[index]
+    if (!point || point.time >= end) {
+      break
     }
     runs.push({ color, end: point.time, start: from, starts })
     ;({ color, time: from } = point)
