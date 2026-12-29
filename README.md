@@ -1,44 +1,119 @@
 # @may-today/mbp
 
-Mayday Blue 预设格式 MBP 1 的共享实现：类型、解析与序列化、文本修复、编辑操作、颜色名表和时间轴计算。小程序（含 `preset` 云函数）、mayday.blue 网页版和场控台都从这里取，不再各自复制。
+Parser, serializer and timing helpers for MBP 1 (Mayday Blue Preset), the text format Mayday Blue uses for lightstick presets.
 
-**本包永远不放颜色包。** 颜色只有名字、预览色和不透明编号。真正的 16 字节颜色包和生成算法（小程序 `packets.wasm` 里的 `encryptBlock`）留在小程序仓库，场控台只带导出并混淆过的查表结果。`bun run check:dist` 会扫描将要发布的文件，出现 32 位十六进制、颜色包生成代码、引用 `lightstick` 或 `.wasm`，或 `dist` 以外的文件就失败；发布前和 CI 都会跑。
+```sh
+npm install @may-today/mbp
+```
 
-界面组件也不在这里：小程序用 Taro + Skyline，网页版用 React DOM，场控台用原生 DOM，各自实现方格、时间轴、光轨视图。
+The package ships ES modules with TypeScript types and has no dependencies.
 
-## 模块
+## The format
 
-| 导入路径 | 内容 |
+An MBP 1 preset is plain text, one entry per line:
+
+```text
+@mbp 1
+@song juejiang
+@lyrics juejiang
+# 副歌
+01:38.4 skyT
+01:38.4 > 副歌！全场举高
+01:38.6 # 第二拍再闪一次
+```
+
+- `@mbp 1` declares the version. `@song` links a song by slug, and `@lyrics` merges that song's lyrics into the timeline.
+- Times are `mm:ss.d` or `h:mm:ss.d`, on a 0.1 s grid. Two colours must be at least 0.1 s apart.
+- After the time comes a colour name such as `red4` or `skyT`, a cue after `> ` that is shown while playing, or a note after `# ` that only editors show.
+- A line starting with `#` is a comment; it stays attached to the next timed line.
+- Each colour holds until the next one, and the preset ends at its last colour. Before the first colour the lights are off (`off4`).
+- The legacy `milliseconds,colour` format is converted when parsed.
+
+## Parse and play
+
+```ts
+import {
+  colorAt,
+  colorPoints,
+  parsePreset,
+  presetDuration,
+  serializePreset,
+} from '@may-today/mbp'
+
+const { document, errors, legacy } = parsePreset(text)
+if (errors.length > 0) {
+  // Each error has a 1-based `line` and a `message` in Chinese, ready to show.
+  console.error(errors)
+}
+
+const points = colorPoints(document)
+colorAt(points, 98_400) // 'skyT'
+presetDuration(document) // ms of the last colour point
+
+serializePreset(document) // normalized MBP 1 text, sorted, one entry per line
+```
+
+`parsePreset` never throws: it returns the entries it could read together with every problem it found.
+
+## Modules
+
+| Import | Contents |
 | --- | --- |
-| `@may-today/mbp` | 格式本身：`parsePreset`、`serializePreset`、`parseTime`、`formatTime`、`colorAt`、`presetStrip`、`isColorName` 等 |
-| `@may-today/mbp/fix` | `fixPresetText`：修正全角标点、时间后的逗号、大写颜色名等笔误 |
-| `@may-today/mbp/editor` | 编辑操作：`setColorAt`、`paintFrom`、`setTextAt`、`setSong` 等 |
-| `@may-today/mbp/field-colors` | 颜色名表：`solidColumns`、`flashColors`、`specialColors` |
-| `@may-today/mbp/playback` | 播放与视图计算：歌词合并 `presetLines`、`timelineRows`、`runsBetween`、`timelinePage` 等 |
-| `@may-today/mbp/display` | 列表展示：`presetSwatch`、`formatDuration`、`stripRuns`、`songShelf` |
+| `@may-today/mbp` | Types (`PresetDocument`, `Entry`, `ColorPoint`, `TextCue`, `TextNote`, `ParseIssue`), `parsePreset`, `serializePreset`, `parseTime`, `formatTime`, `sortEntries`, `colorPoints`, `textCues`, `textNotes`, `presetDuration`, `colorAt`, `presetStrip`, `isColorName`, and constants such as `TIME_STEP_MS`, `MIN_POINT_GAP_MS`, `MAX_CUE_LENGTH`, `OFF_COLOR` |
+| `@may-today/mbp/fix` | `fixPresetText`: repairs common typing slips (full-width punctuation, a comma after the time, upper-case colour names, a colour on the line below its time) |
+| `@may-today/mbp/editor` | Immutable edits: `setColorAt`, `removeColorAt`, `paintFrom`, `setTextAt`, `setCueAt`, `moveTextAt`, `importLyrics`, `unlinkLyrics`, `setSong`, `emptyDocument`, `snapTime` |
+| `@may-today/mbp/field-colors` | The colour names with preview colours: `solidColumns` (seven hues, four steps), `flashColors`, `specialColors` |
+| `@may-today/mbp/playback` | Player and view helpers: `presetLines` (cues merged with lyrics), `songLyricLines`, `lineIndexAt`, `timelineRows`, `rowIndexAt`, `runsBetween`, `timelinePage`, `gridRowCount`, `clampTime`, `fieldColorByName` |
+| `@may-today/mbp/display` | List previews: `presetSwatch`, `formatDuration`, `stripRuns`, `songShelf` |
 
-发布的是 `tsc` 编译后的 ESM 和 `.d.ts`，因为 Node 不对 `node_modules` 里的 `.ts` 做类型剥离，场控台的 `node --test` 读不了源码。
+### Editing
 
-## 开发
+Edits return a new document. Colour edits return `{ ok: false, message }` when they would break the 0.1 s gap:
+
+```ts
+import { setColorAt, setCueAt } from '@may-today/mbp/editor'
+
+const result = setColorAt(document, 12_000, 'blu4')
+if (result.ok) {
+  const next = setCueAt(result.document, 12_000, '主歌')
+}
+```
+
+### Timeline views
+
+```ts
+import {
+  presetLines,
+  runsBetween,
+  songLyricLines,
+  timelineRows,
+} from '@may-today/mbp/playback'
+
+const lines = presetLines(document, songLyricLines(song.lyrics)) // lyrics only merge when @lyrics is set
+const rows = timelineRows(lines, presetDuration(document)) // one row per line, or 10 s stretches without lines
+const runs = runsBetween(colorPoints(document), rows[0].start, rows[0].end) // colours within a row
+```
+
+## Development
 
 ```sh
 bun install
-bun test             # 单元测试
+bun test
 bun run typecheck
-bun run build        # 输出到 dist/
-bun run check:dist   # 检查将发布的文件里没有颜色包
+bun run build        # writes dist/
+bun run check:dist   # checks the files that would be published
 ```
 
-改动后想先在某一端试用，可在那一端 `bun add file:../mbp`（路径按本地检出调整），试完改回版本号。
+To try a change in an app before releasing, install the local checkout there with `bun add file:../mbp`, then switch back to the version.
 
-## 发布与升级
+## Releasing
 
-三端都锁定确切版本。凡是改变格式或校验规则的改动（例如新的 `@` 设置、时间精度、间隔规则），都按大版本发布，并在同一轮里升级小程序（含云函数）、网页版和场控台：云函数用本包校验上传的预设，几端规则不一致会让一端存下的预设在另一端打不开。
+Apps pin exact versions. A change to the format or its validation rules is a major release, and every app that parses presets, including the `preset` cloud function that validates uploads, should be upgraded together.
 
-旧版小程序会在手机上留存一段时间，它把不认识的 `@` 设置当成错误。要给格式加新的头部字段，先发一个对未知设置只警告的版本，等它铺开后再用新字段。
+Older mini program builds treat an unknown `@` header as an error. Before adding a new header, release a version that only warns about unknown headers and wait for it to roll out.
 
 ```sh
-npm version patch    # 或 minor / major
-npm publish          # prepublishOnly 会先跑类型检查、测试、构建和发布内容检查
+npm version patch    # or minor / major
+npm publish          # prepublishOnly runs typecheck, tests, build and check:dist
 git push --follow-tags
 ```

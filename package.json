@@ -1,7 +1,7 @@
 {
   "name": "@may-today/mbp",
   "version": "0.1.0",
-  "description": "Mayday Blue 预设格式 MBP 1：解析、序列化、编辑操作与时间轴计算",
+  "description": "Parser, serializer and timing helpers for MBP 1, the Mayday Blue preset format",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/may-today/mbp.git"
