@@ -1,0 +1,58 @@
+{
+  "name": "@may-today/mbp",
+  "version": "0.1.0",
+  "description": "Mayday Blue 预设格式 MBP 1：解析、序列化、编辑操作与时间轴计算",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/may-today/mbp.git"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/mbp.d.ts",
+      "default": "./dist/mbp.js"
+    },
+    "./display": {
+      "types": "./dist/display.d.ts",
+      "default": "./dist/display.js"
+    },
+    "./editor": {
+      "types": "./dist/editor.d.ts",
+      "default": "./dist/editor.js"
+    },
+    "./field-colors": {
+      "types": "./dist/field-colors.d.ts",
+      "default": "./dist/field-colors.js"
+    },
+    "./fix": {
+      "types": "./dist/mbp-fix.d.ts",
+      "default": "./dist/mbp-fix.js"
+    },
+    "./playback": {
+      "types": "./dist/playback.d.ts",
+      "default": "./dist/playback.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "format": "oxfmt",
+    "check:format": "oxfmt --check",
+    "check:dist": "bun scripts/check-dist.ts",
+    "prepublishOnly": "bun run typecheck && bun test && bun run build && bun run check:dist"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.4",
+    "oxfmt": "^0.75.0",
+    "typescript": "^7.0.2",
+    "ultracite": "8.1.0"
+  }
+}
